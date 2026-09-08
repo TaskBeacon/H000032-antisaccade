@@ -175,9 +175,8 @@ triggers:
     response_timeout: 60
     iti_onset: 70
   driver:
-    type: serial_url
-    url: loop://
-    baudrate: 115200
+    type: mock
+    print_codes: true
   timing:
     post_delay_ms: 1
   policy:
