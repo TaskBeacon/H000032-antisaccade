@@ -17,8 +17,8 @@ window:
   size: [1280, 720]
   units: pix
   screen: 0
-  bg_color: gray
-  fullscreen: true
+  bg_color: "#404040"
+  fullscreen: false
   fullscreen_lock_escape: true
   monitor_width_cm: 35.5
   monitor_distance_cm: 60
@@ -48,7 +48,6 @@ task:
   hide_cursor: true
   force_quit_enabled: true
   force_quit_shortcut: ctrl+q
-  enable_logging: true
 
 timing:
   fixation_duration: [0.8, 1.2]
@@ -61,10 +60,11 @@ stimuli:
   instruction_text:
     type: text
     text: |
-      反眼跳任务
-      屏幕左侧或右侧会出现白色圆点。
-      绿色规则：朝圆点方向反应。
-      红色规则：背离圆点方向反应。
+      方向反应任务
+      请注视中央十字，读完规则后等待白点出现再按键。
+      白点出现后，请在 1 秒内尽快准确作答。
+      绿色规则：按圆点同侧的键。
+      红色规则：按圆点相反侧的键。
       按 F 表示左，按 J 表示右。
       按空格键开始。
     font: SimHei
@@ -85,7 +85,7 @@ stimuli:
     type: text
     text: "朝圆点"
     font: SimHei
-    color: [0.25, 0.9, 0.25]
+    color: "#69ee86"
     height: 32
     pos: [0, 210]
 
@@ -93,7 +93,7 @@ stimuli:
     type: text
     text: "背离圆点"
     font: SimHei
-    color: [0.95, 0.25, 0.25]
+    color: "#ff8585"
     height: 32
     pos: [0, 210]
 
@@ -101,7 +101,7 @@ stimuli:
     type: circle
     radius: 34
     pos: [-340, 0]
-    lineColor: [0.65, 0.65, 0.65]
+    lineColor: "#bcbcbc"
     lineWidth: 2
     fillColor: null
 
@@ -109,7 +109,7 @@ stimuli:
     type: circle
     radius: 34
     pos: [340, 0]
-    lineColor: [0.65, 0.65, 0.65]
+    lineColor: "#bcbcbc"
     lineWidth: 2
     fillColor: null
 
@@ -134,7 +134,7 @@ stimuli:
     text: |
       第 {block_num}/{total_blocks} 组完成
       正确率：{block_accuracy:.1%}
-      正确反应平均 RT：{mean_rt_ms:.0f} ms
+      正确反应平均用时（毫秒）：{mean_rt_ms}
       超时次数：{timeout_count}
 
       准备好后按空格键继续。
@@ -149,7 +149,7 @@ stimuli:
       任务结束
       总试次：{total_trials}
       正确率：{total_accuracy:.1%}
-      正确反应平均 RT：{mean_rt_ms:.0f} ms
+      正确反应平均用时（毫秒）：{mean_rt_ms}
       超时次数：{total_timeouts}
 
       按空格键退出。

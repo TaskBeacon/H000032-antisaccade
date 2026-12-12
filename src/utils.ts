@@ -15,94 +15,36 @@ export interface AntisaccadeTrialSpec {
   right_key: string;
 }
 
-function makeSeededRandom(seed: number): () => number {
-  let value = seed >>> 0;
-  return () => {
-    value = (value + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(value ^ (value >>> 15), 1 | value);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function parseRule(condition: string): string {
-  const token = String(condition ?? "")
-    .trim()
-    .toLowerCase();
-  if (token === RULE_PRO || token === RULE_ANTI) {
-    return token;
+export function jointLabels(settings: TaskSettings): string[] {
+  if ([...settings.conditions].sort().join(",") !== "antisaccade,prosaccade" ||
+      settings.resolve_condition_weights() != null) {
+    throw new Error("Expected unweighted prosaccade and antisaccade conditions.");
   }
-  throw new Error(`Unsupported antisaccade condition: ${condition}`);
-}
-
-function trialRng(args: {
-  blockSeed?: number | null;
-  trialId: number | string;
-  condition: string;
-}): () => number {
-  const base = Number.isFinite(Number(args.blockSeed)) ? Number(args.blockSeed) : 0;
-  const rule = parseRule(args.condition);
-  const condOffset = rule === RULE_PRO ? 11 : 12;
-  const trialId = Number(args.trialId);
-  const mixedSeed = (base * 1000003 + trialId * 97 + condOffset) >>> 0;
-  return makeSeededRandom(mixedSeed);
-}
-
-export function sampleTargetSide(rng: () => number): string {
-  return rng() < 0.5 ? SIDE_LEFT : SIDE_RIGHT;
-}
-
-export function expectedKey(
-  rule: string,
-  targetSide: string,
-  leftKey: string,
-  rightKey: string
-): string {
-  if (rule === RULE_PRO) {
-    return targetSide === SIDE_LEFT ? leftKey : rightKey;
+  if (settings.trials_per_block % 4 || settings.trials_per_block * settings.total_blocks !== settings.total_trials) {
+    throw new Error("Each full block must contain a multiple of four trials.");
   }
-  return targetSide === SIDE_LEFT ? rightKey : leftKey;
+  const keys = [String(settings.left_key), String(settings.right_key)];
+  if (new Set(keys).size !== 2 || keys.some(k => k === "space" || !settings.key_list.includes(k))) {
+    throw new Error("Expected two distinct directional keys.");
+  }
+  return settings.conditions.flatMap(rule => [rule + ":left", rule + ":right"]);
 }
 
-export function buildAntisaccadeTrialSpec(args: {
-  condition: string;
-  trialId: number | string;
-  blockSeed?: number | null;
-  settings: TaskSettings;
-}): AntisaccadeTrialSpec {
-  const rule = parseRule(args.condition);
-  const rng = trialRng({
-    blockSeed: args.blockSeed,
-    trialId: args.trialId,
-    condition: rule
-  });
-  const targetSide = sampleTargetSide(rng);
-  const leftKey = String((args.settings as Record<string, unknown>).left_key ?? "f")
-    .trim()
-    .toLowerCase();
-  const rightKey = String((args.settings as Record<string, unknown>).right_key ?? "j")
-    .trim()
-    .toLowerCase();
-  const correctKey = expectedKey(rule, targetSide, leftKey, rightKey);
-
-  if (Boolean((args.settings as Record<string, unknown>).enable_logging ?? true)) {
-    console.debug(
-      "[Antisaccade]",
-      `condition=${rule}`,
-      `trial_id=${String(args.trialId)}`,
-      `target_side=${targetSide}`,
-      `correct_key=${correctKey}`
-    );
+export function buildAntisaccadeTrialSpec(label: string, settings: TaskSettings): AntisaccadeTrialSpec {
+  const [rule, side] = label.split(":");
+  if (![RULE_PRO, RULE_ANTI].includes(rule) || ![SIDE_LEFT, SIDE_RIGHT].includes(side)) {
+    throw new Error("Invalid rule or target side.");
   }
-
+  const left = String(settings.left_key);
+  const right = String(settings.right_key);
   return {
     condition: rule,
     condition_id: rule,
     rule,
-    target_side: targetSide,
-    correct_key: correctKey,
-    left_key: leftKey,
-    right_key: rightKey
+    target_side: side,
+    left_key: left,
+    right_key: right,
+    correct_key: (rule === RULE_PRO) === (side === SIDE_LEFT) ? left : right
   };
 }
 
@@ -120,20 +62,21 @@ function asBool(value: unknown): boolean {
 }
 
 function asNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function summarize(rows: ReducedTrialRow[]): {
   accuracy: number;
-  mean_rt_ms: number;
+  mean_rt_ms: number | null;
   timeout_count: number;
   total_trials: number;
 } {
   if (rows.length === 0) {
     return {
       accuracy: 0,
-      mean_rt_ms: 0,
+      mean_rt_ms: null,
       timeout_count: 0,
       total_trials: 0
     };
@@ -147,8 +90,8 @@ function summarize(rows: ReducedTrialRow[]): {
     .filter((value): value is number => value != null);
   const meanRtMs =
     correctRt.length > 0
-      ? Math.round(correctRt.reduce((sum, value) => sum + value, 0) / correctRt.length * 1000)
-      : 0;
+      ? correctRt.reduce((sum, value) => sum + value, 0) / correctRt.length * 1000
+      : null;
   return {
     accuracy,
     mean_rt_ms: meanRtMs,
@@ -160,21 +103,11 @@ function summarize(rows: ReducedTrialRow[]): {
 export function summarizeBlock(
   rows: ReducedTrialRow[],
   blockId: string
-): {
-  accuracy: number;
-  mean_rt_ms: number;
-  timeout_count: number;
-  total_trials: number;
-} {
+) {
   const blockRows = rows.filter((row) => String(row.block_id ?? "") === blockId);
   return summarize(blockRows);
 }
 
-export function summarizeOverall(rows: ReducedTrialRow[]): {
-  accuracy: number;
-  mean_rt_ms: number;
-  timeout_count: number;
-  total_trials: number;
-} {
+export function summarizeOverall(rows: ReducedTrialRow[]) {
   return summarize(rows);
 }

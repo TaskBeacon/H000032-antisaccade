@@ -19,7 +19,7 @@ import {
 
 import configText from "./config/config.yaml?raw";
 import { run_trial } from "./src/run_trial";
-import { summarizeBlock, summarizeOverall } from "./src/utils";
+import { buildAntisaccadeTrialSpec, jointLabels, summarizeBlock, summarizeOverall } from "./src/utils";
 
 function buildWaitTrial(
   meta: { trial_id: string; condition: string; trial_index: number },
@@ -34,7 +34,7 @@ function buildWaitTrial(
     condition: meta.condition
   });
   trial.unit(unitLabel).addStim(...stimInputs).waitAndContinue();
-  return trial.build();
+  return trial.excludeFromReduced().build();
 }
 
 export async function run(root: HTMLElement): Promise<void> {
@@ -62,6 +62,7 @@ export async function run(root: HTMLElement): Promise<void> {
     stimBank,
     buildTrials: (): CompiledTrial[] => {
       reset_trial_counter();
+      const scheduleSettings = TaskSettings.from_dict({ ...settings, conditions: jointLabels(settings) });
       const compiledTrials: CompiledTrial[] = [];
       const totalBlocks = Math.max(1, Number(settings.total_blocks ?? 1));
       const trialPerBlock = Math.max(
@@ -92,25 +93,26 @@ export async function run(root: HTMLElement): Promise<void> {
             seconds: 3,
             block_id: blockId,
             trial_id_prefix: `countdown_${blockId}`,
-            stim: { color: "white", height: 3.5 }
-          })
+            stim: { color: "white", height: 48 }
+          }).map(t => ({ ...t, exclude_from_reduced: true }))
         );
 
         const block = new BlockUnit({
           block_id: blockId,
           block_idx: blockIndex,
-          settings,
+          settings: scheduleSettings,
           n_trials: trialPerBlock
         }).generate_conditions();
 
         block.conditions.forEach((condition, trialIndex) => {
+          const spec = buildAntisaccadeTrialSpec(condition, settings);
           const trial = new TrialBuilder({
             trial_id: next_trial_id(),
             block_id: blockId,
             trial_index: trialIndex,
-            condition: String(condition)
+            condition: spec.rule
           });
-          run_trial(trial, String(condition), {
+          run_trial(trial, spec, {
             settings,
             stimBank,
             block_id: blockId,
@@ -137,7 +139,7 @@ export async function run(root: HTMLElement): Promise<void> {
                     block_num: blockIndex + 1,
                     total_blocks: totalBlocks,
                     block_accuracy: summary.accuracy,
-                    mean_rt_ms: summary.mean_rt_ms,
+                    mean_rt_ms: summary.mean_rt_ms?.toFixed(0) ?? "—",
                     timeout_count: summary.timeout_count
                   });
                 }
@@ -162,7 +164,7 @@ export async function run(root: HTMLElement): Promise<void> {
               return stimBank.get_and_format("good_bye", {
                 total_trials: summary.total_trials,
                 total_accuracy: summary.accuracy,
-                mean_rt_ms: summary.mean_rt_ms,
+                mean_rt_ms: summary.mean_rt_ms?.toFixed(0) ?? "—",
                 total_timeouts: summary.timeout_count
               });
             }

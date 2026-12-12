@@ -1,4 +1,5 @@
 import {
+  resolve_deadline,
   set_trial_context,
   type StimBank,
   type TaskSettings,
@@ -6,7 +7,7 @@ import {
 } from "psyflow-web";
 
 import {
-  buildAntisaccadeTrialSpec,
+  type AntisaccadeTrialSpec,
   SIDE_LEFT
 } from "./utils";
 
@@ -18,22 +19,20 @@ function normalizeKey(value: unknown): string {
 
 export function run_trial(
   trial: TrialBuilder,
-  condition: string,
+  trialSpec: AntisaccadeTrialSpec,
   context: {
     settings: TaskSettings;
     stimBank: StimBank;
     block_id: string;
     block_idx: number;
-    block_seed?: number | null;
+    block_seed: number;
   }
 ): TrialBuilder {
   const { settings, stimBank, block_id, block_idx, block_seed } = context;
-  const trialSpec = buildAntisaccadeTrialSpec({
-    condition,
-    trialId: trial.trial_id,
-    blockSeed: block_seed,
-    settings
-  });
+  const triggers = settings.triggers as Record<string, number>;
+  trial.setTrialState("schedule_seed", block_seed);
+  trial.setTrialState("subject_id", settings.subject_id);
+  trial.setTrialState("run_mode", settings.preview_mode === "demo" ? "demo" : "human");
   const rule = String(trialSpec.rule).trim().toLowerCase();
   const targetSide = String(trialSpec.target_side).trim().toLowerCase();
 
@@ -55,7 +54,7 @@ export function run_trial(
   set_trial_context(fixation, {
     trial_id: trial.trial_id,
     phase: "fixation",
-    deadline_s: fixationDuration,
+    deadline_s: resolve_deadline(fixationDuration),
     valid_keys: [],
     block_id,
     condition_id: rule,
@@ -67,7 +66,7 @@ export function run_trial(
     },
     stim_id: "fixation"
   });
-  fixation.show({ duration: fixationDuration }).to_dict();
+  fixation.show({ duration: fixationDuration, onset_trigger: triggers.fixation_onset }).to_dict();
 
   const ruleCue = trial
     .unit("rule_cue")
@@ -77,7 +76,7 @@ export function run_trial(
   set_trial_context(ruleCue, {
     trial_id: trial.trial_id,
     phase: "rule_cue",
-    deadline_s: cueDuration,
+    deadline_s: resolve_deadline(cueDuration),
     valid_keys: [],
     block_id,
     condition_id: rule,
@@ -89,7 +88,7 @@ export function run_trial(
     },
     stim_id: `${ruleStimId}+left_anchor+right_anchor`
   });
-  ruleCue.show({ duration: cueDuration }).to_dict();
+  ruleCue.show({ duration: cueDuration, onset_trigger: rule === "prosaccade" ? triggers.rule_pro_onset : triggers.rule_anti_onset }).to_dict();
 
   const gap = trial
     .unit("gap")
@@ -98,7 +97,7 @@ export function run_trial(
   set_trial_context(gap, {
     trial_id: trial.trial_id,
     phase: "gap",
-    deadline_s: gapDuration,
+    deadline_s: resolve_deadline(gapDuration),
     valid_keys: [],
     block_id,
     condition_id: rule,
@@ -110,7 +109,7 @@ export function run_trial(
     },
     stim_id: "left_anchor+right_anchor"
   });
-  gap.show({ duration: gapDuration }).to_dict();
+  gap.show({ duration: gapDuration, onset_trigger: triggers.gap_onset }).to_dict();
 
   const saccade = trial
     .unit("saccade_response")
@@ -120,7 +119,7 @@ export function run_trial(
   set_trial_context(saccade, {
     trial_id: trial.trial_id,
     phase: "saccade_response",
-    deadline_s: responseDeadline,
+    deadline_s: resolve_deadline(responseDeadline),
     valid_keys: responseKeys,
     block_id,
     condition_id: rule,
@@ -140,8 +139,9 @@ export function run_trial(
       keys: responseKeys,
       correct_keys: [correctKey],
       duration: responseDeadline,
-      response_trigger: null,
-      timeout_trigger: null
+      onset_trigger: targetSide === SIDE_LEFT ? triggers.target_onset_left : triggers.target_onset_right,
+      response_trigger: { [leftKey]: triggers.response_left, [rightKey]: triggers.response_right },
+      timeout_trigger: triggers.response_timeout
     })
     .to_dict();
 
@@ -149,7 +149,7 @@ export function run_trial(
   set_trial_context(iti, {
     trial_id: trial.trial_id,
     phase: "iti",
-    deadline_s: itiDuration,
+    deadline_s: resolve_deadline(itiDuration),
     valid_keys: [],
     block_id,
     condition_id: rule,
@@ -161,14 +161,14 @@ export function run_trial(
     },
     stim_id: "fixation"
   });
-  iti.show({ duration: itiDuration }).to_dict();
+  iti.show({ duration: itiDuration, onset_trigger: triggers.iti_onset }).to_dict();
 
   trial.finalize((snapshot, _runtime, helpers) => {
     const snapshotResponse = normalizeKey(snapshot.units.saccade_response?.response);
     const trialResponded = snapshotResponse === leftKey || snapshotResponse === rightKey;
-    const trialHit = Boolean(snapshot.units.saccade_response?.hit);
-    const trialRtValue = Number(snapshot.units.saccade_response?.rt);
-    const trialRtS = Number.isFinite(trialRtValue) ? trialRtValue : null;
+    const trialHit = trialResponded && snapshotResponse === correctKey;
+    const trialRtValue = snapshot.units.saccade_response?.rt;
+    const trialRtS = trialResponded && typeof trialRtValue === "number" && Number.isFinite(trialRtValue) ? trialRtValue : null;
     const trialTimedOut = !trialResponded;
 
     helpers.setTrialState("block_idx", block_idx);
